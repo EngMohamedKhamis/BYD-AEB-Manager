@@ -16,18 +16,24 @@ public final class Snapshot {
     public final String phase;
     public final long observedAtMs;
     public final long sequence;
+    public final PowerLevel power;
 
     public Snapshot(Aeb aeb, LinkStatus link, String phase, long observedAtMs, long sequence) {
+        this(aeb, link, phase, observedAtMs, sequence, PowerLevel.UNKNOWN);
+    }
+
+    public Snapshot(Aeb aeb, LinkStatus link, String phase, long observedAtMs, long sequence, PowerLevel power) {
         this.aeb = aeb;
         this.link = link;
         this.phase = phase;
         this.observedAtMs = observedAtMs;
         this.sequence = sequence;
+        this.power = power == null ? PowerLevel.UNKNOWN : power;
     }
 
     /** State before the engine has started (old defaults: -1, CLOSED, "IDLE"). */
     public static Snapshot initial() {
-        return new Snapshot(Aeb.UNKNOWN, LinkStatus.CLOSED, "IDLE", -1L, 0L);
+        return new Snapshot(Aeb.UNKNOWN, LinkStatus.CLOSED, "IDLE", -1L, 0L, PowerLevel.UNKNOWN);
     }
 
     /** True when a successful read exists and it is not older than maxAgeMs at nowMs. */
@@ -41,7 +47,7 @@ public final class Snapshot {
         if (!(o instanceof Snapshot)) return false;
         Snapshot s = (Snapshot) o;
         return aeb == s.aeb && link == s.link && phase.equals(s.phase)
-                && observedAtMs == s.observedAtMs && sequence == s.sequence;
+                && observedAtMs == s.observedAtMs && sequence == s.sequence && power == s.power;
     }
 
     @Override
@@ -51,11 +57,13 @@ public final class Snapshot {
         h = h * 31 + phase.hashCode();
         h = h * 31 + (int) (observedAtMs ^ (observedAtMs >>> 32));
         h = h * 31 + (int) (sequence ^ (sequence >>> 32));
+        h = h * 31 + power.hashCode();
         return h;
     }
 
     @Override
     public String toString() {
-        return "Snapshot{" + aeb + "," + link + ",\"" + phase + "\",observedAt=" + observedAtMs + ",#" + sequence + "}";
+        return "Snapshot{" + aeb + "," + link + ",\"" + phase + "\",observedAt=" + observedAtMs
+                + ",#" + sequence + "," + power + "}";
     }
 }

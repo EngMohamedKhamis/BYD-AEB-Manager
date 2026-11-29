@@ -70,7 +70,7 @@ if (-not ($hasPlatform31 -and $hasBuildTools31)) {
 Push-Location $scriptDir
 try {
     Write-Host "Building AEB Manager (aggressiveRelease)..."
-    cmd.exe /c "gradlew.bat assembleAggressiveRelease"
+    cmd.exe /c "gradlew.bat assembleAggressiveRelease --offline --no-daemon"
     if ($LASTEXITCODE -ne 0) {
         throw "Gradle build failed with exit code $LASTEXITCODE"
     }
@@ -81,10 +81,12 @@ try {
     }
 
     Write-Host "Exporting AEB Manager APK..."
-    Copy-Item -LiteralPath $builtApk -Destination "AEB_Manager_v2.0.apk" -Force
-    Copy-Item -LiteralPath $builtApk -Destination "AEB_Manager.apk" -Force
+    Copy-Item -LiteralPath $builtApk -Destination "AEB_Manager_v2.1.apk" -Force
+    if (Test-Path -LiteralPath "AEB_Manager.apk") {
+        Remove-Item -LiteralPath "AEB_Manager.apk" -Force
+    }
 
-    Write-Host "Done! AEB_Manager.apk & AEB_Manager_v2.0.apk exported successfully." -ForegroundColor Green
+    Write-Host "Done! AEB_Manager_v2.1.apk exported successfully." -ForegroundColor Green
 } finally {
     Pop-Location
 }

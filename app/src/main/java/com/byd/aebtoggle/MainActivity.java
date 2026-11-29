@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -53,14 +54,23 @@ public class MainActivity extends Activity {
         initViews();
         settings.ensureDefaults();
         loadSettings();
+        rgProtection.setOnCheckedChangeListener((group, checkedId) -> {
+            saveSettings();
+            syncService();
+            updateProtectionPillColors();
+        });
         handleFirstRun();
     }
 
     /** S3: the in-memory event log with Copy (to the clipboard, by the owner's tap) and Clear. Nothing is written to a file. */
     private void showEventLog() {
         Snapshot s = StateStore.current();
-        String header = getString(R.string.log_header, BuildConfig.VERSION_NAME, s.phase, s.aeb.name(),
-                s.link.name(), Mode.label(settings.mode()));
+        String header = getString(R.string.log_header, BuildConfig.VERSION_NAME, BuildConfig.GIT_SHA,
+                s.phase, s.power.name(), s.aeb.name(), s.link.name(), Mode.label(settings.mode()));
+        String boot = settings.lastBootRecord();
+        if (!boot.isEmpty()) {
+            header += "\nlast boot: " + boot;
+        }
         String body = StateStore.log().dump(TimeZone.getDefault());
         final String text = header + "\n\n" + (body.isEmpty() ? getString(R.string.log_empty) : body);
 
@@ -95,7 +105,7 @@ public class MainActivity extends Activity {
 
     private void handleFirstRun() {
         if (settings.consumeFirstRun()) {
-            triggerGrantPermission();
+            triggerGrantPermission(350L);
         }
     }
 
@@ -160,6 +170,7 @@ public class MainActivity extends Activity {
                     }
                     final boolean authResult = authorized;
                     runOnUiThread(() -> {
+                        syncService();
                         if (authResult) {
                             StateStore.notifyPermissionGranted();
                         }
@@ -197,22 +208,27 @@ public class MainActivity extends Activity {
         btnGrant = findViewById(R.id.btn_grant_permissions);
         btnGrant.setOnClickListener(v -> triggerGrantPermission());
 
-        rgProtection.setOnCheckedChangeListener((group, checkedId) -> {
-            saveSettings();
-            syncService();
-            updateProtectionPillColors();
-        });
-
         updateUIStates();
     }
 
     private void triggerGrantPermission() {
+        triggerGrantPermission(0L);
+    }
+
+    private void triggerGrantPermission(final long initialDelayMs) {
         if (!GRANT_IN_FLIGHT.compareAndSet(false, true)) {
             return;
         }
         updateUIStates();
         Toast.makeText(this, R.string.toast_granting, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
+            if (initialDelayMs > 0L) {
+                try {
+                    Thread.sleep(initialDelayMs);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             // S6: one result per capability (same commands as before), logged and shown as a checklist
             final ProvisioningReport report = new ProvisioningReport();
             boolean authorized = false;
@@ -227,7 +243,10 @@ public class MainActivity extends Activity {
             }
             final boolean authResult = authorized;
             final boolean allOk = allDelivered;
+            final boolean autoStartNeedsManual = authResult
+                    && report.outcome(ProvisioningReport.Capability.AUTO_START) != ProvisioningReport.Outcome.DELIVERED;
             runOnUiThread(() -> {
+                syncService();
                 if (authResult) {
                     StateStore.notifyPermissionGranted();
                 }
@@ -235,10 +254,13 @@ public class MainActivity extends Activity {
                 if (authResult) {
                     if (allOk) {
                         Toast.makeText(this, R.string.toast_granted, Toast.LENGTH_SHORT).show();
+                    } else if (autoStartNeedsManual) {
+                        Toast.makeText(this, getString(R.string.toast_autostart, BuildConfig.APP_DISPLAY_NAME), Toast.LENGTH_LONG).show();
                     }
-                    syncService();
                     updateUIStates();
-                    showProvisioningResult(report, true); // its button opens the auto-start screen
+                    if (!allOk) {
+                        showProvisioningResult(report, true); // only show checklist dialog when something needs attention
+                    }
 
                     // v18.8: Force-poll permission for 5 seconds to kickstart HUD immediately
                     final int[] attempts = {0};
@@ -288,8 +310,13 @@ public class MainActivity extends Activity {
                 .setTitle(R.string.prov_title)
                 .setView(scroll);
         if (authorized) {
-            b.setPositiveButton(R.string.prov_next, (d, w) -> openAutoStartSettings());
-            b.setNegativeButton(R.string.prov_close, null);
+            if (report.outcome(ProvisioningReport.Capability.AUTO_START) == ProvisioningReport.Outcome.DELIVERED) {
+                b.setPositiveButton(R.string.prov_close, null);
+                b.setNegativeButton(R.string.prov_autostart_manual_btn, (d, w) -> openAutoStartSettings());
+            } else {
+                b.setPositiveButton(R.string.prov_next, (d, w) -> openAutoStartSettings());
+                b.setNegativeButton(R.string.prov_close, null);
+            }
         } else {
             b.setPositiveButton(R.string.prov_close, null);
         }
@@ -299,29 +326,16 @@ public class MainActivity extends Activity {
     private void updateUIStates() {
         StatusView view = currentView();
         boolean isAuthorized = view.authorized; // a reading exists and the last call succeeded
-        boolean adbConnected  = view.linkUp;    // a reading exists (not CONNECTING)
 
         View row2 = findViewById(R.id.row_toggles);
         View row3 = findViewById(R.id.row_protection);
         if (btnGrant == null) btnGrant = findViewById(R.id.btn_grant_permissions);
 
-        // W3: Row 3 is active whenever ADB is connected, independent of whether Auto-Start on boot is enabled
-        boolean row3Active = adbConnected;
         if (row3 != null) {
-            row3.setAlpha(row3Active ? 1.0f : 0.4f);
-            setViewGroupEnabled(row3, row3Active);
+            row3.setAlpha(1.0f);
+            setViewGroupEnabled(row3, true);
         }
-        // When inactive: force all pills to neutral gray so no color bleeds through
-        if (!row3Active) {
-            android.widget.RadioButton rbNo   = findViewById(R.id.rb_no_action);
-            android.widget.RadioButton rbOnce = findViewById(R.id.rb_once_on_start);
-            android.widget.RadioButton rbAuto = findViewById(R.id.rb_auto_disable);
-            if (rbNo != null)   { rbNo.setBackgroundResource(R.drawable.segmented_pill_inactive_bg);   rbNo.setBackgroundTintList(null); }
-            if (rbOnce != null) { rbOnce.setBackgroundResource(R.drawable.segmented_pill_inactive_bg); rbOnce.setBackgroundTintList(null); }
-            if (rbAuto != null) { rbAuto.setBackgroundResource(R.drawable.segmented_pill_inactive_bg); rbAuto.setBackgroundTintList(null); }
-        } else {
-            updateProtectionPillColors(); // restore correct color for selected pill
-        }
+        updateProtectionPillColors();
 
 
         if (!isAuthorized) {
@@ -363,7 +377,10 @@ public class MainActivity extends Activity {
         android.widget.RadioButton rbAuto  = findViewById(R.id.rb_auto_disable);
         if (rbNo == null || rbOnce == null || rbAuto == null) return;
 
-        // Reset all to neutral
+        // Reset all to neutral and clear any prior tint (pill_no_action applies a ColorStateList tint to rbNo)
+        rbNo.setBackgroundTintList(null);
+        rbOnce.setBackgroundTintList(null);
+        rbAuto.setBackgroundTintList(null);
         rbNo.setBackgroundResource(R.drawable.segmented_pill_bg);
         rbOnce.setBackgroundResource(R.drawable.segmented_pill_bg);
         rbAuto.setBackgroundResource(R.drawable.segmented_pill_bg);
@@ -389,7 +406,10 @@ public class MainActivity extends Activity {
     }
 
     private void syncService() {
-        startForegroundService(new Intent(this, AebService.class)); // minSdk 31
+        Context appCtx = getApplicationContext();
+        Intent serviceIntent = new Intent(appCtx, AebService.class);
+        serviceIntent.putExtra(AebService.EXTRA_START_SOURCE, "ui");
+        appCtx.startForegroundService(serviceIntent); // minSdk 31
     }
 
     /**
@@ -411,19 +431,6 @@ public class MainActivity extends Activity {
             } catch (Exception e2) {
                 e2.printStackTrace();
             }
-        }
-    }
-
-    /**
-     * Opens the Android Accessibility Settings.
-     * (Deprecated: Automation handles this now since DiLink 5.0 hides the menu)
-     */
-    private void openAccessibilitySettings() {
-        try {
-            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-            startActivity(intent);
-        } catch (Exception e) {
-            // Ignored
         }
     }
 
@@ -487,6 +494,9 @@ public class MainActivity extends Activity {
             case TIMEOUT:
                 showConnecting(tvSub, R.string.sub_timeout, getColor(R.color.status_error));
                 break;
+            case UNREACHABLE:
+                showConnecting(tvSub, R.string.sub_unreachable, getColor(R.color.status_error));
+                break;
             default:
                 showConnecting(tvSub, R.string.sub_waiting, neutral);
                 break;
@@ -528,7 +538,9 @@ public class MainActivity extends Activity {
         StateStore.addListener(snapshotListener);
         statusHandler.removeCallbacks(statusRunnable);
         statusHandler.post(statusRunnable);
-        syncService();
+        if (!GRANT_IN_FLIGHT.get()) {
+            syncService();
+        }
     }
 
     @Override

@@ -8,6 +8,7 @@ import java.util.List;
 final class FakeLink implements VehicleLink {
     private final FakeClock clock;
     boolean aebOn = true;
+    PowerLevel power = PowerLevel.UNKNOWN;
     boolean writesTakeEffect = true;
     /** Scripted replies, consumed before the simulated car answers. */
     final ArrayDeque<ReadResult> scriptedReads = new ArrayDeque<ReadResult>();
@@ -35,7 +36,7 @@ final class FakeLink implements VehicleLink {
             throw new RuntimeException("simulated read fault");
         }
         if (!scriptedReads.isEmpty()) return scriptedReads.poll();
-        return aebOn ? ReadResult.on() : ReadResult.off();
+        return aebOn ? ReadResult.on(power) : ReadResult.off(power);
     }
 
     @Override

@@ -7,18 +7,28 @@ package com.byd.aebtoggle.core;
 public final class ReadResult {
     public final Aeb aeb;
     public final LinkStatus link;
+    public final PowerLevel power;
 
-    private ReadResult(Aeb aeb, LinkStatus link) {
+    private ReadResult(Aeb aeb, LinkStatus link, PowerLevel power) {
         this.aeb = aeb;
         this.link = link;
+        this.power = power == null ? PowerLevel.UNKNOWN : power;
     }
 
     public static ReadResult off() {
-        return new ReadResult(Aeb.OFF, LinkStatus.SUCCESS);
+        return off(PowerLevel.UNKNOWN);
+    }
+
+    public static ReadResult off(PowerLevel power) {
+        return new ReadResult(Aeb.OFF, LinkStatus.SUCCESS, power);
     }
 
     public static ReadResult on() {
-        return new ReadResult(Aeb.ON, LinkStatus.SUCCESS);
+        return on(PowerLevel.UNKNOWN);
+    }
+
+    public static ReadResult on(PowerLevel power) {
+        return new ReadResult(Aeb.ON, LinkStatus.SUCCESS, power);
     }
 
     /**
@@ -26,7 +36,11 @@ public final class ReadResult {
      * status and may itself be SUCCESS (reply received but not parseable).
      */
     public static ReadResult failed(LinkStatus link) {
-        return new ReadResult(Aeb.UNKNOWN, link == null ? LinkStatus.ERROR : link);
+        return failed(link, PowerLevel.UNKNOWN);
+    }
+
+    public static ReadResult failed(LinkStatus link, PowerLevel power) {
+        return new ReadResult(Aeb.UNKNOWN, link == null ? LinkStatus.ERROR : link, power);
     }
 
     /** True when there is no usable AEB reading (old name: TRANSPORT_FAILURE). */
@@ -39,16 +53,16 @@ public final class ReadResult {
         if (this == o) return true;
         if (!(o instanceof ReadResult)) return false;
         ReadResult other = (ReadResult) o;
-        return aeb == other.aeb && link == other.link;
+        return aeb == other.aeb && link == other.link && power == other.power;
     }
 
     @Override
     public int hashCode() {
-        return aeb.hashCode() * 31 + link.hashCode();
+        return (aeb.hashCode() * 31 + link.hashCode()) * 31 + power.hashCode();
     }
 
     @Override
     public String toString() {
-        return "ReadResult{" + aeb + "," + link + "}";
+        return "ReadResult{" + aeb + "," + link + "," + power + "}";
     }
 }

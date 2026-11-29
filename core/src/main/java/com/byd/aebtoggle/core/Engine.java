@@ -81,6 +81,7 @@ public final class Engine {
     private long nextConnectDelayMs = 0;
     private long nextTickDelayMs = 0;
     private long lastIgnitionMs = -1;
+    private PowerLevel lastPower = PowerLevel.UNKNOWN;
 
     // ---- the published view (written under publishLock) ----
     private Aeb aeb = Aeb.UNKNOWN;
@@ -88,6 +89,7 @@ public final class Engine {
     private String phase = "IDLE";
     private long observedAtMs = -1;
     private long sequence = 0;
+    private PowerLevel power = PowerLevel.UNKNOWN;
 
     public Engine(VehicleLink link, Clock clock, Scheduler scheduler, SettingsView settings,
                   SnapshotSink sink, EngineLog log) {
@@ -135,11 +137,12 @@ public final class Engine {
             destroyed = true;
             generation++;
             aeb = Aeb.UNKNOWN;
+            power = PowerLevel.UNKNOWN;
             linkStatus = LinkStatus.CLOSED;
             phase = "STOPPED";
             observedAtMs = -1;
             sequence++;
-            current = new Snapshot(aeb, linkStatus, phase, observedAtMs, sequence);
+            current = new Snapshot(aeb, linkStatus, phase, observedAtMs, sequence, power);
             deliver(current);
         }
         scheduler.cancelAll();
@@ -171,8 +174,14 @@ public final class Engine {
             log.d("IGNITION CYCLE: duplicate boot signal after " + (now - lastIgnitionMs) + " ms - ignored");
             return;
         }
-        lastIgnitionMs = now;
         log.d("IGNITION CYCLE: resetting Once-on-Start state and restarting discovery");
+        resetTripCounters(now);
+        lastPower = PowerLevel.UNKNOWN;
+        transitionTo(State.CONNECTING);
+    }
+
+    private void resetTripCounters(long now) {
+        lastIgnitionMs = now;
         settings.setBootEnforceConsumed(false);
         steadyOnCount = 0;
         steadyHealthyReads = 0;
@@ -183,7 +192,34 @@ public final class Engine {
         authFailCount = 0;
         nextConnectDelayMs = 0;
         nextTickDelayMs = 0;
-        transitionTo(State.CONNECTING);
+    }
+
+    /**
+     * Additive-only PowerLevel observer: logs transitions and restarts/re-arms discovery when
+     * power steps up ({@code OFF/ACC/FAKE_OK -> ON/OK} or EV {@code ON -> OK}). Never blocks writes.
+     */
+    private boolean onPowerRead(ReadResult r) {
+        if (destroyed) return true;
+        PowerLevel p = r.power;
+        if (p == PowerLevel.UNKNOWN || p == lastPower) return false;
+        log.d("power: " + lastPower + " -> " + p);
+        boolean powerUp = lastPower.isPowerUpTo(p);
+        lastPower = p;
+        if (!powerUp) return false;
+
+        log.d("POWER UP: resetting Once-on-Start state and restarting discovery");
+        resetTripCounters(clock.nowMs());
+        if (r.isFailure()) {
+            if (state == State.CONNECTING) return false;
+            transitionTo(State.CONNECTING);
+            return true;
+        }
+        if (state == State.CONNECTING) return false;
+        discoveryStreak = 1;
+        discoveryFirstReadTime = clock.nowMs();
+        if (state == State.DISCOVERING) return true;
+        transitionTo(State.DISCOVERING);
+        return true;
     }
 
     /**
@@ -398,6 +434,7 @@ public final class Engine {
     private void tickConnecting() {
         ReadResult r = link.read();
         applyReading(r);
+        if (onPowerRead(r)) return;
         if (!r.isFailure()) {
             faultCount = 0; // a good read clears the safety-net pause growth
             authFailCount = 0;
@@ -420,6 +457,7 @@ public final class Engine {
     private void tickDiscovering() {
         ReadResult r = link.read();
         applyReading(r);
+        if (onPowerRead(r)) return;
 
         if (r.isFailure()) {
             discoveryStreak = 0; // lost the connection - start again
@@ -504,6 +542,7 @@ public final class Engine {
         try {
             ReadResult r = link.read();
             applyReading(r);
+            if (onPowerRead(r)) return;
 
             if (r.isFailure()) {
                 log.w("VERIFYING_BOOT: link failure -> CONNECTING");
@@ -534,6 +573,7 @@ public final class Engine {
     private void tickSteady() {
         ReadResult r = link.read();
         applyReading(r);
+        if (onPowerRead(r)) return;
 
         if (r.isFailure()) {
             steadyHealthyReads = 0;
@@ -616,6 +656,7 @@ public final class Engine {
         try {
             ReadResult r = link.read();
             applyReading(r);
+            if (onPowerRead(r)) return;
 
             if (r.isFailure()) {
                 log.w("VERIFYING_RUNTIME: link failure -> CONNECTING");
@@ -648,6 +689,7 @@ public final class Engine {
     /** Old updatePublicState(): OFF/ON -> SUCCESS; failure -> UNKNOWN plus the raw transport status. */
     private void applyReading(ReadResult r) {
         if (destroyed) return;
+        power = r.power;
         if (r.isFailure()) {
             aeb = Aeb.UNKNOWN;
             linkStatus = r.link;
@@ -676,7 +718,7 @@ public final class Engine {
         synchronized (publishLock) {
             if (destroyed) return; // a worker that outlived stop() must not overwrite STOPPED
             sequence++;
-            current = new Snapshot(aeb, linkStatus, phase, observedAtMs, sequence);
+            current = new Snapshot(aeb, linkStatus, phase, observedAtMs, sequence, power);
             deliver(current);
         }
     }

@@ -13,8 +13,8 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify_apks.ps1 `
-     -Apk AEB_Manager_v2.0.apk `
-     -ExpectedVersionCode 19000 -ExpectedVersionName 2.0
+     -Apk AEB_Manager_v2.1.apk `
+     -ExpectedVersionCode 19100 -ExpectedVersionName 2.1
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$Apk,
@@ -114,9 +114,11 @@ foreach ($a in $Apk) {
         }
         Check (-not [regex]::IsMatch($dex, 'MII[A-Za-z0-9+/]{40}')) "no embedded Base64 private key in DEX"
         Check (-not $dex.Contains('BEGIN PRIVATE KEY')) "no PEM private key header in DEX"
-        Check ($dex.Contains('First write OK, second write failed')) "dex has H02 marker (second-write failure reported)"
+        Check ($dex.Contains('service call autoservice 6 i32 1038 i32 944767020 i32 ')) "dex has authentic 944767020 AEB write command"
+        Check (-not $dex.Contains('i32 1038 i32 852492332 i32 ')) "dex omits read-only 852492332 write command"
         Check ($dex.Contains('ACTOR SAFETY NET in ')) "dex has M01 marker (fault pause handler)"
-        Check ($dex.Contains('leaving accessibility settings untouched')) "dex has H07 marker (accessibility list guard)"
+        Check ($dex.Contains('grant read-back check finished')) "dex has grant read-back verification marker"
+        Check ($dex.Contains('com.byd.appstartmanagement.frame.AppStartManagement')) "dex has BYD AppStartManagement automation marker"
         Check ($dex.Contains('ENFORCING_BOOT_EARLY: mode is now ')) "dex has No-Action write-cancel marker"
         Check ($dex.Contains('adb_key.pk8')) "dex has S8 marker (AdbKeyStore per-install key persistence)"
     } finally { $zip.Dispose() }

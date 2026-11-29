@@ -55,10 +55,9 @@ public final class SettingsRules {
         return Mode.AUTO_DISABLE;
     }
 
-    /** Legitimate system / vendor boot broadcast actions accepted by BootReceiver (v18.10 hardening). */
+    /** Legitimate system / vendor boot broadcast actions accepted by BootReceiver. */
     public static boolean isBootBroadcastAction(String action) {
         return "android.intent.action.BOOT_COMPLETED".equals(action)
-                || "android.intent.action.LOCKED_BOOT_COMPLETED".equals(action)
                 || "android.intent.action.QUICKBOOT_POWERON".equals(action)
                 || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action);
     }

@@ -10,6 +10,18 @@ if (localPropsFile.exists()) {
     }
 }
 
+def resolveGitSha = {
+    String sha = 'unknown'
+    try {
+        def p = ['git', '--no-optional-locks', '-C', rootDir.absolutePath, 'rev-parse', '--short', 'HEAD'].execute()
+        String out = p.inputStream.text.trim().replaceAll('[^0-9A-Za-z._-]', '')
+        if (p.waitFor() == 0 && out) sha = out
+    } catch (Exception ignored) {
+    }
+    return sha
+}
+def gitSha = resolveGitSha()
+
 android {
     namespace 'com.byd.aebtoggle'
     compileSdk 31
@@ -18,14 +30,14 @@ android {
         applicationId "com.mk.aebmanager"
         minSdk 31
         targetSdk 31
-        versionCode 19000
-        versionName "2.0"
+        versionCode 19100
+        versionName "2.1"
 
         resValue "string", "app_name", "AEB Manager"
         resValue "string", "app_header", "AEB Manager For Dilink 5.0"
-        resValue "string", "accessibility_label", "AEB Helper"
-        resValue "string", "footer_text", "V2.0 - By MK"
+        resValue "string", "footer_text", "V2.1 - By MK"
         buildConfigField "String", "APP_DISPLAY_NAME", "\"AEB Manager\""
+        buildConfigField "String", "GIT_SHA", "\"${gitSha}\""
     }
 
     def keystorePath = props.getProperty('COMMUNITY_STORE_FILE', '')
@@ -106,13 +118,7 @@ android.applicationVariants.all { variant ->
             File apk = variant.outputs.first().outputFile
             if (!apk.exists()) throw new GradleException("verify: ${apk} was not built")
             String sha = java.security.MessageDigest.getInstance('SHA-256').digest(apk.bytes).encodeHex().toString().toUpperCase()
-            String commit = 'unknown'
-            try {
-                def p = ['git', '--no-optional-locks', '-C', rootDir.absolutePath, 'rev-parse', '--short', 'HEAD'].execute()
-                String out = p.inputStream.text.trim()
-                if (p.waitFor() == 0 && out) commit = out
-            } catch (Exception ignored) {
-            }
+            String commit = gitSha
 
             String report
             int exit

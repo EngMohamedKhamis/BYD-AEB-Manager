@@ -37,7 +37,7 @@ public class AebService extends Service {
     private static final String TAG = "AebService";
     private static final String CHANNEL_ID = "AebServiceChannel";
     public static final String EXTRA_IGNITION_CYCLE = "is_ignition_cycle";
-    public static final String EXTRA_BOOT_START = "is_boot_start";
+    public static final String EXTRA_START_SOURCE = "start_source";
 
     private HandlerThread engineThread;
     private Handler engineHandler;
@@ -77,7 +77,11 @@ public class AebService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(1, createNotification());
         boolean isIgnition = intent != null && intent.getBooleanExtra(EXTRA_IGNITION_CYCLE, false);
-        boolean isBootStart = intent != null && intent.getBooleanExtra(EXTRA_BOOT_START, false);
+        String source = intent == null ? "sticky-restart" : intent.getStringExtra(EXTRA_START_SOURCE);
+        if (source == null) source = "unknown";
+        if (!engineStarted || isIgnition || intent == null) {
+            StateStore.event("service command: source=" + source + ", ignition=" + isIgnition);
+        }
         if (engine != null && engineHandler != null) {
             // H04: every state transition runs on the single engine thread, including the first one.
             // Engine deduplicates repeated boot signals within the same boot session.
@@ -85,8 +89,6 @@ public class AebService extends Service {
                 engineStarted = true;
                 if (isIgnition) {
                     engineHandler.post(engine::onIgnitionCycle);
-                } else if (isBootStart) {
-                    engineHandler.post(engine::onBootStart);
                 } else {
                     engineHandler.post(engine::start);
                 }

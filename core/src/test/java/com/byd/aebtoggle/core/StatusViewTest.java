@@ -21,7 +21,9 @@ final class StatusViewTest {
         T.eq("AUTH_FAIL = NEEDS_PERMISSION", StatusView.Kind.NEEDS_PERMISSION, kind(Aeb.UNKNOWN, LinkStatus.AUTH_FAIL, -1, 0));
         T.eq("TIMEOUT = TIMEOUT", StatusView.Kind.TIMEOUT, kind(Aeb.UNKNOWN, LinkStatus.TIMEOUT, -1, 0));
         T.eq("CLOSED = WAITING", StatusView.Kind.WAITING, kind(Aeb.UNKNOWN, LinkStatus.CLOSED, -1, 0));
-        T.eq("ERROR = WAITING", StatusView.Kind.WAITING, kind(Aeb.UNKNOWN, LinkStatus.ERROR, -1, 0));
+        StatusView unreachable = StatusView.of(snap(Aeb.UNKNOWN, LinkStatus.ERROR, -1), 0);
+        T.eq("ERROR = UNREACHABLE", StatusView.Kind.UNREACHABLE, unreachable.kind);
+        T.isTrue("UNREACHABLE does not need attention", !unreachable.needsAttention());
         T.eq("unreadable reply (UNKNOWN + SUCCESS) = WAITING", StatusView.Kind.WAITING, kind(Aeb.UNKNOWN, LinkStatus.SUCCESS, -1, 0));
         T.eq("a failed read after good ones = no reading, even with an old observedAt", StatusView.Kind.TIMEOUT, kind(Aeb.UNKNOWN, LinkStatus.TIMEOUT, 1000, 2000));
         StatusView stopped = StatusView.of(new Snapshot(Aeb.UNKNOWN, LinkStatus.CLOSED, "STOPPED", -1, 9), 100_000);

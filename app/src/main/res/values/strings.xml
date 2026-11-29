@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">BYD AEB Toggle</string>
-    <string name="accessibility_desc">Keeps the AEB Controller running in the background and immune to the "Close All" function.</string>
 
     <!-- Status (decision D7: "AEB ON" / "AEB OFF"; unverified is neutral) -->
     <string name="status_aeb_on">AEB ON</string>
@@ -11,6 +10,7 @@
     <string name="sub_unverified_no_age">State unverified</string>
     <string name="sub_permission_required">PERMISSION REQUIRED</string>
     <string name="sub_timeout">TIMEOUT: CHECK PORT 5555</string>
+    <string name="sub_unreachable">Wireless ADB (port 5555) unreachable</string>
     <string name="sub_waiting">Waiting for vehicle...</string>
     <string name="hud_unknown">...</string>
 
@@ -33,22 +33,23 @@
     <string name="toast_granting">⏳Granting Permissions..</string>
     <string name="toast_granted">✓ Permissions granted!</string>
     <string name="toast_unauthorized">⚠ Unauthorized. Please check car screen for \'Allow USB Debugging\' popup.</string>
-    <string name="toast_autostart">Find \'%1$s\' and turn its toggle OFF to allow auto-start</string>
-    <string name="toast_autostart_manual">Please manually open car settings: Settings > DiLink > General > Apps > Disable Self-Start, then Find \'%1$s\' and turn its toggle OFF to allow auto-start</string>
+    <string name="toast_autostart">Make sure \'%1$s\' is switched OFF (OFF = allowed to start on boot; saved across updates)</string>
+    <string name="toast_autostart_manual">Please manually open car settings: Settings > DiLink > General > Apps > Disable Self-Start, then make sure \'%1$s\' is switched OFF (OFF = allowed to start on boot; saved across updates)</string>
 
-    <!-- Grant Permission checklist (S6) -->
+    <!-- Grant Permission checklist (S6 / v2.1) -->
     <string name="prov_title">Grant Permission: result</string>
     <string name="prov_not_authorized">The car did not accept the app\'s key. Look for the \"Allow USB debugging\" pop-up on the car screen, tap Always allow, then try again.</string>
     <string name="prov_overlay_now">Overlay permission now: %1$s</string>
     <string name="prov_granted">granted</string>
     <string name="prov_missing">missing</string>
-    <string name="prov_note">OK = the car ran the command. FAIL = it did not (status in brackets). -- = not tried.</string>
+    <string name="prov_note">OK = verified active on the car. FAIL = rejected or unreachable. -- = check manually or not tried.</string>
     <string name="prov_next">Next: auto-start settings</string>
+    <string name="prov_autostart_manual_btn">Auto-start settings</string>
     <string name="prov_close">Close</string>
 
     <!-- Event log (S3; opened by a long press on the status text or orb; in memory only) -->
     <string name="log_title">Event log (%1$d entries)</string>
-    <string name="log_header">v%1$s · phase %2$s · AEB %3$s · link %4$s · mode %5$s</string>
+    <string name="log_header">v%1$s (%2$s) · phase %3$s · power %4$s · AEB %5$s · link %6$s · mode %7$s</string>
     <string name="log_empty">(no events yet)</string>
     <string name="log_copy">Copy</string>
     <string name="log_clear">Clear</string>

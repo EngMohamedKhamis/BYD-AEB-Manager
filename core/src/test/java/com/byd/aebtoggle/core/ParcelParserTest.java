@@ -51,5 +51,50 @@ final class ParcelParserTest {
         T.isTrue("nonzero is not ok", !ParcelParser.isStatusOk("Result: Parcel(00000001    '....')"));
         T.isTrue("garbage is not ok", !ParcelParser.isStatusOk("nope"));
         T.isTrue("null is not ok", !ParcelParser.isStatusOk(null));
+
+        T.section("ParcelParser: PowerLevel & combined read");
+        T.eq("power OFF", PowerLevel.OFF, ParcelParser.parsePowerLevel("Result: Parcel(00000000 00000000   '........')"));
+        T.eq("power ACC", PowerLevel.ACC, ParcelParser.parsePowerLevel("Result: Parcel(00000000 00000001   '........')"));
+        T.eq("power ON", PowerLevel.ON, ParcelParser.parsePowerLevel("Result: Parcel(00000000 00000002   '........')"));
+        T.eq("power OK", PowerLevel.OK, ParcelParser.parsePowerLevel("Result: Parcel(00000000 00000003   '........')"));
+        T.eq("power FAKE_OK", PowerLevel.FAKE_OK, ParcelParser.parsePowerLevel("Result: Parcel(00000000 00000004   '........')"));
+        T.eq("power INVALID 255", PowerLevel.UNKNOWN, ParcelParser.parsePowerLevel("Result: Parcel(00000000 000000ff   '........')"));
+        T.eq("power error ffffd8e5", PowerLevel.UNKNOWN, ParcelParser.parsePowerLevel("Result: Parcel(ffffd8e5   '....')"));
+        T.eq("power null", PowerLevel.UNKNOWN, ParcelParser.parsePowerLevel(null));
+
+        T.eq("combined ON + OFF",
+                new ParcelParser.CombinedRead(PowerLevel.ON, Aeb.OFF),
+                ParcelParser.parseCombinedRead(
+                        "Result: Parcel(00000000 00000002   '........')\n---AEB---\nResult: Parcel(00000000 00000000   '........')"));
+        T.eq("combined broken left keeps valid right AEB ON",
+                new ParcelParser.CombinedRead(PowerLevel.UNKNOWN, Aeb.ON),
+                ParcelParser.parseCombinedRead(
+                        "Error: failed\n---AEB---\nResult: Parcel(00000000 00000001   '........')"));
+        T.eq("combined broken right leaves UNKNOWN power when marker missing",
+                new ParcelParser.CombinedRead(PowerLevel.UNKNOWN, Aeb.OFF),
+                ParcelParser.parseCombinedRead("Result: Parcel(00000000 00000000   '........')"));
+        T.eq("combined trailing empty after separator does not misread power 0 as AEB OFF",
+                new ParcelParser.CombinedRead(PowerLevel.OFF, Aeb.UNKNOWN),
+                ParcelParser.parseCombinedRead("Result: Parcel(00000000 00000000   '........')\n---AEB---\n"));
+        T.eq("combined duplicate separator is UNKNOWN",
+                new ParcelParser.CombinedRead(PowerLevel.UNKNOWN, Aeb.UNKNOWN),
+                ParcelParser.parseCombinedRead("---AEB---\n---AEB---"));
+
+        T.isTrue("OFF -> ON is power-up", PowerLevel.OFF.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("OFF -> OK is power-up", PowerLevel.OFF.isPowerUpTo(PowerLevel.OK));
+        T.isTrue("FAKE_OK -> ON is power-up", PowerLevel.FAKE_OK.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("FAKE_OK -> OK is power-up", PowerLevel.FAKE_OK.isPowerUpTo(PowerLevel.OK));
+        T.isTrue("ACC -> ON is power-up", PowerLevel.ACC.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("EV ON -> OK is power-up", PowerLevel.ON.isPowerUpTo(PowerLevel.OK));
+        T.isTrue("UNKNOWN -> ON is not power-up", !PowerLevel.UNKNOWN.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("UNKNOWN -> OK is not power-up", !PowerLevel.UNKNOWN.isPowerUpTo(PowerLevel.OK));
+        T.isTrue("ON -> UNKNOWN is not power-up", !PowerLevel.ON.isPowerUpTo(PowerLevel.UNKNOWN));
+        T.isTrue("ON -> null is not power-up", !PowerLevel.ON.isPowerUpTo(null));
+        T.isTrue("OFF -> FAKE_OK is not power-up", !PowerLevel.OFF.isPowerUpTo(PowerLevel.FAKE_OK));
+        T.isTrue("ON -> ON is not power-up", !PowerLevel.ON.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("OK -> OK is not power-up", !PowerLevel.OK.isPowerUpTo(PowerLevel.OK));
+        T.isTrue("OK -> ON is not power-up", !PowerLevel.OK.isPowerUpTo(PowerLevel.ON));
+        T.isTrue("OK -> OFF is not power-up", !PowerLevel.OK.isPowerUpTo(PowerLevel.OFF));
+        T.isTrue("ON -> OFF is not power-up", !PowerLevel.ON.isPowerUpTo(PowerLevel.OFF));
     }
 }

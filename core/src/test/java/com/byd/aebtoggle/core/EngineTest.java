@@ -82,6 +82,9 @@ final class EngineTest {
 
         T.section("Engine: onPermissionGranted wakes 5-minute AUTH_FAIL backoff without disturbing healthy states");
         permissionGrantedWakesBackoff();
+
+        T.section("Engine: PowerLevel edge triggers and additive safety");
+        powerLevelTransitions();
     }
 
     // ------------------------------------------------------------------------------------------
@@ -656,5 +659,91 @@ final class EngineTest {
         deg.engine.onPermissionGranted();
         T.eq("still STOPPED", "STOPPED", deg.sink.last().phase);
         T.eq("nothing scheduled after stop", 0, deg.sched.pending());
+    }
+
+    private static void powerLevelTransitions() {
+        // 1. Song L EV flow: cabin awake ON with AEB=OFF consumes Once on Start (0 writes),
+        //    then pressing Brake+Start (ON -> OK) with AEB=ON inside <30s STILL re-arms and disables AEB once
+        Rig r = new Rig(Mode.ONCE_ON_START);
+        r.link.aebOn = false;
+        r.link.power = PowerLevel.ON;
+        r.start().run(10_000); // reads at 0, 3000, 6000 -> consumed=true in STEADY at 6000; next read at 16000
+        T.isTrue("consumed after cabin ON discovery", r.settings.isBootEnforceConsumed());
+        T.eq("STEADY after cabin ON", Engine.State.STEADY, r.engine.state());
+        T.eq("no writes yet", L(), r.link.writeTimes);
+
+        // Inside 30 s DUPLICATE_IGNITION_WINDOW_MS (t=16000), user presses Brake+Start: ON -> OK + AEB ON
+        r.link.power = PowerLevel.OK;
+        r.link.aebOn = true;
+        r.run(16_000); // 16000 STEADY read sees OK -> jumps directly to DISCOVERING at streak #1
+        T.eq("16000 STEADY read jumped directly to DISCOVERING", Engine.State.DISCOVERING, r.engine.state());
+        T.isTrue("ON -> OK cleared consumed despite <30s window", !r.settings.isBootEnforceConsumed());
+        T.eq("16000 read is #1 (no redundant 0 ms CONNECTING read)", L(0, 3000, 6000, 6000, 16_000), r.link.readTimes);
+        r.run(23_000); // DISCOVERING reads at 19000 (#2) and 22000 (#3, elapsed=6000 >= 5000) -> write at 22000
+        T.eq("ON -> OK enforced once at 22000", L(22_000), r.link.writeTimes);
+        r.run(36_000); // reach STEADY cleanly after verify + settle
+
+        // 2. Song L EV no-op checks: stepping down OK -> ON in STEADY does not trigger POWER UP,
+        //    and ON -> OK when AEB stays OFF completes discovery with zero writes
+        r.link.power = PowerLevel.ON;
+        r.link.aebOn = true;
+        r.run(50_000); // OK -> ON must NOT re-arm ONCE_ON_START
+        T.eq("OK -> ON does not write in ONCE_ON_START", L(22_000), r.link.writeTimes);
+        T.eq("OK -> ON stays in STEADY", Engine.State.STEADY, r.engine.state());
+        r.link.aebOn = false;
+        r.link.power = PowerLevel.OK;
+        r.run(60_000); // 56000 sees ON -> OK (re-arms DISCOVERING), 59000 (#2), 62000 (#3)
+        r.run(70_000);
+        T.eq("ON -> OK with AEB already OFF completes with zero extra writes", L(22_000), r.link.writeTimes);
+        T.isTrue("consumed restored after AEB=OFF discovery", r.settings.isBootEnforceConsumed());
+
+        // 3. Premature bootEnforceConsumed race prevented in DISCOVERING:
+        //    (OFF, ON) at 0, 3000 -> (OFF, OK) at 6000 resets streak in-place; ADAS flips AEB=ON at 9000, 12000
+        Rig disc = new Rig(Mode.ONCE_ON_START);
+        disc.link.scriptedReads.add(ReadResult.off(PowerLevel.ON));  // 0 (CONNECTING -> DISCOVERING streak=1@0)
+        disc.link.scriptedReads.add(ReadResult.off(PowerLevel.ON));  // 3000 (DISCOVERING streak=2)
+        disc.link.scriptedReads.add(ReadResult.off(PowerLevel.OK));  // 6000 (ON -> OK resets streak=1@6000)
+        disc.link.scriptedReads.add(ReadResult.on(PowerLevel.OK));   // 9000 (streak=2)
+        disc.link.scriptedReads.add(ReadResult.on(PowerLevel.OK));   // 12000 (streak=3, elapsed=6000 -> ENFORCE)
+        disc.link.aebOn = true;
+        disc.link.power = PowerLevel.OK;
+        disc.start().run(25_000);
+        T.eq("DISCOVERING streak reset prevented false OFF lock and wrote at 12000", L(12_000), disc.link.writeTimes);
+        T.isTrue("consumed after verified boot disable", disc.settings.isBootEnforceConsumed());
+
+        // 4. FAKE_OK never blocks boot disable; FAKE_OK -> OK re-arms in STEADY; OK -> UNKNOWN -> OK does not;
+        //    OFF -> UNKNOWN -> ON preserves OFF across UNKNOWN
+        Rig steady = new Rig(Mode.ONCE_ON_START);
+        steady.link.aebOn = true;
+        steady.link.power = PowerLevel.FAKE_OK;
+        steady.start().run(36_000); // enforces at 6000 despite FAKE_OK (never blocks!), reaches STEADY at 26000
+        T.eq("FAKE_OK never blocks boot disable", L(6000), steady.link.writeTimes);
+        steady.link.power = PowerLevel.OK;
+        steady.link.aebOn = true;
+        steady.run(60_000); // 46000 read sees FAKE_OK -> OK -> jumps DISCOVERING, writes at 52000
+        T.eq("FAKE_OK -> OK re-armed in STEADY", L(6000, 52_000), steady.link.writeTimes);
+
+        // Now power=OK, then transient UNKNOWN, then back to OK: must NOT re-trigger
+        steady.link.power = PowerLevel.UNKNOWN;
+        steady.run(72_000);
+        steady.link.power = PowerLevel.OK;
+        steady.link.aebOn = true;
+        steady.run(95_000);
+        T.eq("OK -> UNKNOWN -> OK did not re-trigger", L(6000, 52_000), steady.link.writeTimes);
+
+        // OFF -> UNKNOWN -> ON MUST still trigger (preserving pre-drive lastPower across UNKNOWN)
+        steady.link.power = PowerLevel.OFF;
+        steady.run(105_000);
+        steady.link.power = PowerLevel.UNKNOWN;
+        steady.run(115_000);
+        steady.link.power = PowerLevel.ON;
+        steady.link.aebOn = true;
+        steady.run(135_000);
+        T.eq("OFF -> UNKNOWN -> ON preserved OFF and re-armed at 128000", L(6000, 52_000, 128_000), steady.link.writeTimes);
+
+        // 5. stop() clears Snapshot.power to UNKNOWN
+        T.eq("snapshot carries ON before stop", PowerLevel.ON, steady.engine.snapshot().power);
+        steady.engine.stop();
+        T.eq("stop() clears Snapshot.power", PowerLevel.UNKNOWN, steady.engine.snapshot().power);
     }
 }

@@ -40,15 +40,15 @@ On many BYD vehicles running DiLink 5.0, the infotainment system resets specific
 ## 🚀 Quick Start
 
 ### 1. Download & Install
-Download the latest versioned APK from the [**Latest Release**](https://github.com/EngMohamedKhamis/BYD-AEB-Manager/releases/latest) page (e.g. `AEB_Manager_v2.0.apk`) and install it on your DiLink screen.
+Download the latest versioned APK from the [**Latest Release**](https://github.com/EngMohamedKhamis/BYD-AEB-Manager/releases/latest) page (e.g. `AEB_Manager_v2.1.apk`) and install it on your DiLink screen.
 
 ### 2. Verify ADB
 Ensure **ADB** is enabled on your DiLink head unit (via Developer Options or engineering menu).
 
 ### 3. First Launch
-1. Open **AEB Manager**.
-2. Follow the on-screen prompts to grant **Accessibility** and **Display over other apps** (Overlay) permissions.
-3. Select your desired AEB toggle preference.
+1. Open **AEB Manager** (no Accessibility permission is required).
+2. Check **Always allow** and tap **Allow** on the single *"Allow USB debugging?"* prompt so **Grant Permission** can automatically configure Overlay, background/battery permissions, and BYD's *"Disable background Apps"* auto-start toggle.
+3. Select your desired AEB toggle preference (**Once on Start** or **Auto Disable**).
 4. The background service is now active and will manage the setting automatically on every drive.
 
 ---

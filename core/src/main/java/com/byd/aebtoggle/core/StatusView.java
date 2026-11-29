@@ -25,7 +25,9 @@ public final class StatusView {
         NEEDS_PERMISSION,
         /** No reading; the connection timed out. */
         TIMEOUT,
-        /** No reading yet (connecting, closed, error, unreadable reply, stopped). */
+        /** No reading; port 5555 or transport reported ERROR (e.g. ECONNREFUSED). */
+        UNREACHABLE,
+        /** No reading yet (connecting, closed, unreadable reply, stopped). */
         WAITING
     }
 
@@ -73,6 +75,7 @@ public final class StatusView {
         if (!linkUp) {
             if (s.link == LinkStatus.AUTH_FAIL) kind = Kind.NEEDS_PERMISSION;
             else if (s.link == LinkStatus.TIMEOUT) kind = Kind.TIMEOUT;
+            else if (s.link == LinkStatus.ERROR) kind = Kind.UNREACHABLE;
             else kind = Kind.WAITING;
         } else if (s.isFresh(nowMs, FRESH_MS)) {
             kind = s.aeb == Aeb.ON ? Kind.ON : Kind.OFF;

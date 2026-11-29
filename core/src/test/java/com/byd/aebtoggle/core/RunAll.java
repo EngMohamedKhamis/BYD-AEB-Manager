@@ -21,7 +21,7 @@ public final class RunAll {
 
     public static void main(String[] args) {
         guard("ParcelParserTest", ParcelParserTest::run);
-        guard("AccessibilityListTest", AccessibilityListTest::run);
+        guard("AutoStartUiParserTest", AutoStartUiParserTest::run);
         guard("AdbFrameTest", AdbFrameTest::run);
         guard("AdbPublicKeyTest", AdbPublicKeyTest::run);
         guard("AdbCryptoTest", AdbCryptoTest::run);

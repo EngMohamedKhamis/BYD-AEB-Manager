@@ -4,14 +4,10 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
- * S6: what "Grant Permission" achieved, one line per capability instead of one yes/no.
- *
- * The commands, their order and the fast-fail rules stay in AdbHelper.grantSelfPermissions() exactly
- * as in v18.22; this class only collects the transport result of each one. "Delivered" means the car
- * ran the command (transport SUCCESS); whether Android accepted it is not visible from here, except
- * for the overlay, which the screen checks itself (Settings.canDrawOverlays).
+ * S6 / v2.1: per-capability result of "Grant Permission", backed by read-back verification.
  */
 public final class ProvisioningReport {
 
@@ -20,7 +16,7 @@ public final class ProvisioningReport {
         BACKGROUND("Background running"),
         DOZE("Battery optimisation exemption"),
         STANDBY("App standby bucket"),
-        ACCESSIBILITY("Accessibility keep-alive");
+        AUTO_START("Auto-start (BYD)");
 
         public final String label;
 
@@ -31,6 +27,8 @@ public final class ProvisioningReport {
 
     public enum Outcome { NOT_TRIED, DELIVERED, FAILED, LEFT_UNTOUCHED }
 
+    private static final Pattern APPOP_ALLOW_LINE = Pattern.compile(".*:\\s*allow([;\\s].*)?$");
+
     private final Map<Capability, Outcome> outcome = new EnumMap<Capability, Outcome>(Capability.class);
     private final Map<Capability, String> detail = new EnumMap<Capability, String>(Capability.class);
 
@@ -38,18 +36,7 @@ public final class ProvisioningReport {
         for (Capability c : Capability.values()) outcome.put(c, Outcome.NOT_TRIED);
     }
 
-    /**
-     * The capability each entry of AdbHelper's command list belongs to (v18.22 order): 0-2 overlay,
-     * 3-6 background / foreground / battery app-ops, 7-8 Doze whitelist, 9 standby bucket.
-     */
-    public static Capability forCommandIndex(int i) {
-        if (i <= 2) return Capability.OVERLAY;
-        if (i <= 6) return Capability.BACKGROUND;
-        if (i <= 8) return Capability.DOZE;
-        return Capability.STANDBY;
-    }
-
-    /** One command's transport result. A capability is DELIVERED only if all its commands were. */
+    /** One command or read-back transport result. First failure / untouched status is kept. */
     public synchronized void record(Capability c, LinkStatus status) {
         Outcome now = outcome.get(c);
         if (now == Outcome.FAILED || now == Outcome.LEFT_UNTOUCHED) return; // the first problem is kept
@@ -58,6 +45,62 @@ public final class ProvisioningReport {
         } else {
             outcome.put(c, Outcome.FAILED);
             detail.put(c, String.valueOf(status));
+        }
+    }
+
+    /** Records an explicit verification failure reason (e.g. "read-back mismatch"). */
+    public synchronized void recordFailed(Capability c, String reason) {
+        Outcome now = outcome.get(c);
+        if (now == Outcome.FAILED || now == Outcome.LEFT_UNTOUCHED) return;
+        outcome.put(c, Outcome.FAILED);
+        detail.put(c, (reason == null || reason.isEmpty()) ? "FAILED" : reason);
+    }
+
+    /** Pure verifier for single-op `appops get <pkg> <op>` output. */
+    public static boolean isAppOpAllowed(String out) {
+        if (out == null || out.contains("Error:") || out.contains("Exception")) return false;
+        boolean hasAllow = false;
+        for (String raw : out.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (line.contains(": ignore") || line.contains(": deny") || line.contains(": errored")) {
+                return false;
+            }
+            if (APPOP_ALLOW_LINE.matcher(line).matches()) {
+                hasAllow = true;
+            }
+        }
+        return hasAllow;
+    }
+
+    /** Pure verifier for `dumpsys deviceidle whitelist` output against package `pkg`. */
+    public static boolean isDeviceIdleWhitelisted(String out, String pkg) {
+        if (out == null || pkg == null || pkg.isEmpty()) return false;
+        String u = "user," + pkg + ",";
+        String s = "system," + pkg + ",";
+        String se = "system-excidle," + pkg + ",";
+        for (String raw : out.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.startsWith(u) || line.startsWith(s) || line.startsWith(se)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Pure verifier for `am get-standby-bucket <pkg>` output (ACTIVE <= 10 on DiLink 5.0). */
+    public static boolean isStandbyBucketActive(String out) {
+        if (out == null) return false;
+        String trimmed = out.trim();
+        if (trimmed.isEmpty()) return false;
+        if ("active".equalsIgnoreCase(trimmed) || "exempted".equalsIgnoreCase(trimmed)) {
+            return true;
+        }
+        try {
+            int bucket = Integer.parseInt(trimmed);
+            return bucket >= 1 && bucket <= 10;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 

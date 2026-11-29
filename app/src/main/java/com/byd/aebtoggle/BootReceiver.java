@@ -8,6 +8,10 @@ import android.util.Log;
 
 import com.byd.aebtoggle.core.SettingsRules;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
 public class BootReceiver extends BroadcastReceiver {
     private static volatile long lastOfflineBootElapsedMs = -1L;
 
@@ -25,15 +29,24 @@ public class BootReceiver extends BroadcastReceiver {
 
         AebSettings settings = new AebSettings(context);
         boolean startOnBoot = settings.startOnBoot(); // Default to true
-        StateStore.event("boot broadcast " + action + ", auto-start " + (startOnBoot ? "on" : "off"));
+        boolean quickboot = intent != null && intent.getBooleanExtra("from_quickboot", false);
+        String shortAction = action.contains(".") ? action.substring(action.lastIndexOf('.') + 1) : action;
+        String ts = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date());
+        StateStore.event("boot broadcast " + shortAction + " (quickboot=" + quickboot
+                + "), auto-start " + (startOnBoot ? "on" : "off"));
 
         if (startOnBoot) {
             try {
                 Intent serviceIntent = new Intent(context, AebService.class);
                 serviceIntent.putExtra(AebService.EXTRA_IGNITION_CYCLE, true);
+                serviceIntent.putExtra(AebService.EXTRA_START_SOURCE, "boot");
                 context.startForegroundService(serviceIntent); // minSdk 31
+                settings.recordLastBoot(ts + " " + shortAction + " quickboot=" + quickboot + " autoStart=true -> service-requested");
             } catch (Exception e) {
-                Log.e("BYDAebToggle", "Failed to start AebService on boot: " + e.getMessage());
+                String msg = e.getMessage();
+                String err = e.getClass().getSimpleName() + (msg == null ? "" : ": " + msg);
+                Log.e("BYDAebToggle", "Failed to start AebService on boot: " + msg);
+                settings.recordLastBoot(ts + " " + shortAction + " quickboot=" + quickboot + " autoStart=true -> error: " + err);
                 if (!StateStore.notifyIgnitionCycle()) {
                     long now = SystemClock.elapsedRealtime();
                     long attachedAt = StateStore.engineAttachedAtElapsedMs();
@@ -44,6 +57,7 @@ public class BootReceiver extends BroadcastReceiver {
                 }
             }
         } else {
+            settings.recordLastBoot(ts + " " + shortAction + " quickboot=" + quickboot + " autoStart=false -> auto-start-off");
             long now = SystemClock.elapsedRealtime();
             long attachedAt = StateStore.engineAttachedAtElapsedMs();
             if (SettingsRules.shouldResetOfflineBoot(attachedAt, lastOfflineBootElapsedMs, now)) {

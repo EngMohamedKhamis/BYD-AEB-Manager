@@ -27,6 +27,7 @@
     public static com.byd.aebtoggle.AdbHelper$AdbResponse setAebState(boolean);
     public static com.byd.aebtoggle.AdbHelper$VerificationResult queryAebStatus();
     public static volatile com.byd.aebtoggle.AdbHelper$AdbStatus lastRawStatus;
+    public static volatile com.byd.aebtoggle.core.PowerLevel lastPowerLevel;
 }
 
 # Remove debug/verbose/info Log statements for stealth (keep w/e for diagnostics)

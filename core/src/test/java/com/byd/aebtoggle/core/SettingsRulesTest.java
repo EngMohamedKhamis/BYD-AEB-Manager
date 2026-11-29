@@ -57,7 +57,7 @@ final class SettingsRulesTest {
 
         T.section("SettingsRules: boot broadcast & duplicate boot signal rules");
         T.isTrue("BOOT_COMPLETED accepted", SettingsRules.isBootBroadcastAction("android.intent.action.BOOT_COMPLETED"));
-        T.isTrue("LOCKED_BOOT_COMPLETED accepted", SettingsRules.isBootBroadcastAction("android.intent.action.LOCKED_BOOT_COMPLETED"));
+        T.isTrue("LOCKED_BOOT_COMPLETED rejected", !SettingsRules.isBootBroadcastAction("android.intent.action.LOCKED_BOOT_COMPLETED"));
         T.isTrue("QUICKBOOT_POWERON accepted", SettingsRules.isBootBroadcastAction("android.intent.action.QUICKBOOT_POWERON"));
         T.isTrue("HTC QUICKBOOT_POWERON accepted", SettingsRules.isBootBroadcastAction("com.htc.intent.action.QUICKBOOT_POWERON"));
         T.isTrue("null rejected", !SettingsRules.isBootBroadcastAction(null));

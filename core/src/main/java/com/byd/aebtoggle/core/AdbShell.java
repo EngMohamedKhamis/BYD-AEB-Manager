@@ -40,6 +40,7 @@ public final class AdbShell {
     public interface Auth {
         byte[] sign(byte[] token) throws Exception;
 
+        /** Returns the public key to offer for pairing, or null to fail fast without a car pop-up. */
         byte[] publicKeyPayload();
     }
 
@@ -112,10 +113,14 @@ public final class AdbShell {
                     if (sig == null) return new Result(LinkStatus.AUTH_FAIL, "APK signature unauthorized", null);
                     out.write(AdbFrame.encode(AdbFrame.AUTH, 2, 0, sig));
                 } else if (authAttempts == 2) {
-                    // Attempt 2: the car does not know the key; offer it ("Allow USB debugging" pop-up)
+                    // Attempt 2: the car does not know the key; offer it only when pairing is allowed
+                    byte[] pub = auth.publicKeyPayload();
+                    if (pub == null) {
+                        return new Result(LinkStatus.AUTH_FAIL, "Car has not authorized key — tap Grant Permission", null);
+                    }
                     ch.extendDeadlineMs(PAIRING_TIMEOUT_MS);
                     ch.setReadTimeoutMs(PAIRING_TIMEOUT_MS);
-                    out.write(AdbFrame.encode(AdbFrame.AUTH, 3, 0, auth.publicKeyPayload()));
+                    out.write(AdbFrame.encode(AdbFrame.AUTH, 3, 0, pub));
                     sentPublicKey = true;
                 } else {
                     return new Result(LinkStatus.AUTH_FAIL, "Car rejected authentication", null);

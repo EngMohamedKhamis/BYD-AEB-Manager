@@ -24,6 +24,7 @@ final class AebSettings implements SettingsView {
     private static final String KEY_HUD_X = "hud_x";
     private static final String KEY_HUD_Y = "hud_y";
     private static final String KEY_BOOT_CONSUMED_ID = "boot_consumed_id";
+    private static final String KEY_LAST_BOOT = "last_boot_record";
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -128,6 +129,16 @@ final class AebSettings implements SettingsView {
         if (!prefs.contains(KEY_LEGACY_DISABLE)) return;
         int mode = SettingsRules.migrateLegacy(raw(KEY_LEGACY_DISABLE), raw(KEY_MODE));
         prefs.edit().putInt(KEY_MODE, mode).remove(KEY_LEGACY_DISABLE).apply();
+    }
+
+    String lastBootRecord() {
+        Object v = raw(KEY_LAST_BOOT);
+        return v instanceof String ? (String) v : "";
+    }
+
+    void recordLastBoot(String summary) {
+        if (summary == null) return;
+        prefs.edit().putString(KEY_LAST_BOOT, summary).commit();
     }
 
     /** True exactly once per install (key is_first_run_v18_9, unchanged so existing installs are not asked again). */

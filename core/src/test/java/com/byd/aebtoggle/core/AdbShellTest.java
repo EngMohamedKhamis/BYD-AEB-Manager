@@ -34,6 +34,7 @@ final class AdbShellTest {
         final boolean endWithEof;
         final byte[] script;
         boolean authorized = true;
+        boolean allowPairing = true;
         int signCalls = 0;
         private final InputStream in;
 
@@ -94,7 +95,7 @@ final class AdbShellTest {
 
         @Override
         public byte[] publicKeyPayload() {
-            return PUB.clone();
+            return allowPairing ? PUB.clone() : null;
         }
 
         List<AdbFrame> sentFrames() throws IOException {
@@ -190,6 +191,16 @@ final class AdbShellTest {
 
         c = new Fake(false, auth1(), auth1(), auth1());
         T.eq("third AUTH request: AUTH_FAIL", LinkStatus.AUTH_FAIL, AdbShell.run(c, "x", c).status);
+
+        c = new Fake(false, auth1(), auth1());
+        c.allowPairing = false;
+        r = AdbShell.run(c, "x", c);
+        T.eq("silent caller without pairing offer: immediate AUTH_FAIL", LinkStatus.AUTH_FAIL, r.status);
+        T.eq("silent caller sends only CNXN + AUTH sig (never offers public key)",
+                Integer.valueOf(2), Integer.valueOf(c.sentFrames().size()));
+        T.isTrue("silent caller never extends pairing deadline", c.extensions.isEmpty());
+        T.eq("silent caller keeps single 3 s handshake timeout",
+                Arrays.asList(Integer.valueOf(3000)), c.timeouts);
 
         T.section("AdbShell: refusals and malformed replies");
         c = new Fake(false, auth1());

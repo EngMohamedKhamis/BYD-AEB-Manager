@@ -19,6 +19,35 @@ import java.util.List;
  */
 public final class ParcelParser {
     private static final String MARK = "Result: Parcel(";
+    private static final String COMBINED_SEP = "---AEB---";
+
+    public static final class CombinedRead {
+        public final PowerLevel power;
+        public final Aeb aeb;
+
+        public CombinedRead(PowerLevel power, Aeb aeb) {
+            this.power = power == null ? PowerLevel.UNKNOWN : power;
+            this.aeb = aeb == null ? Aeb.UNKNOWN : aeb;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof CombinedRead)) return false;
+            CombinedRead other = (CombinedRead) o;
+            return power == other.power && aeb == other.aeb;
+        }
+
+        @Override
+        public int hashCode() {
+            return power.hashCode() * 31 + aeb.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "CombinedRead{" + power + "," + aeb + "}";
+        }
+    }
 
     private ParcelParser() {
     }
@@ -30,6 +59,26 @@ public final class ParcelParser {
         if (w[1] == 1L) return Aeb.ON;
         if (w[1] == 0L) return Aeb.OFF;
         return Aeb.UNKNOWN;
+    }
+
+    /** The bodywork PowerLevel reply is [status = 0][value 0..4]. Anything else is UNKNOWN. */
+    public static PowerLevel parsePowerLevel(String output) {
+        long[] w = words(output);
+        if (w == null || w.length != 2 || w[0] != 0L) return PowerLevel.UNKNOWN;
+        return PowerLevel.fromValue(w[1]);
+    }
+
+    /** Parses `<power reply>\n---AEB---\n<aeb reply>` without letting a broken left half affect AEB. */
+    public static CombinedRead parseCombinedRead(String output) {
+        if (output == null) return new CombinedRead(PowerLevel.UNKNOWN, Aeb.UNKNOWN);
+        String[] parts = output.split(COMBINED_SEP, -1);
+        if (parts.length == 2) {
+            return new CombinedRead(parsePowerLevel(parts[0]), parseRead(parts[1]));
+        }
+        if (parts.length == 1) {
+            return new CombinedRead(PowerLevel.UNKNOWN, parseRead(output));
+        }
+        return new CombinedRead(PowerLevel.UNKNOWN, Aeb.UNKNOWN);
     }
 
     /** True when the reply is one well-formed parcel whose first word (the exception code) is 0. */
