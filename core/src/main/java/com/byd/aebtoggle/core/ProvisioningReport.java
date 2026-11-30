@@ -104,7 +104,7 @@ public final class ProvisioningReport {
         }
     }
 
-    /** The app chose not to touch this capability (for example an unexpected accessibility list). */
+    /** The app chose not to touch this capability (for example an unreadable BYD auto-start switch). */
     public synchronized void leftUntouched(Capability c, String why) {
         outcome.put(c, Outcome.LEFT_UNTOUCHED);
         detail.put(c, why);

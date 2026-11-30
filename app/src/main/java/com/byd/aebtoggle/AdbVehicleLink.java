@@ -5,8 +5,6 @@ import android.os.SystemClock;
 import com.byd.aebtoggle.core.Aeb;
 import com.byd.aebtoggle.core.EventLog;
 import com.byd.aebtoggle.core.LinkStatus;
-import com.byd.aebtoggle.core.ParcelParser;
-import com.byd.aebtoggle.core.PowerLevel;
 import com.byd.aebtoggle.core.ReadResult;
 import com.byd.aebtoggle.core.VehicleLink;
 import com.byd.aebtoggle.core.WriteResult;
@@ -22,42 +20,32 @@ final class AdbVehicleLink implements VehicleLink {
     private static final int REPLY_CHARS = 120;
     private static final int READ_REPLY_CHARS = 200;
 
-    /** AdbHelper.queryAebStatus() plus AdbHelper.lastRawStatus & lastPowerLevel, as one value. */
     @Override
     public ReadResult read() {
         long t0 = SystemClock.elapsedRealtime();
-        AdbHelper.VerificationResult v = AdbHelper.queryAebStatus();
+        AdbHelper.VehicleRead vr = AdbHelper.readVehicle();
         long ms = SystemClock.elapsedRealtime() - t0;
-        PowerLevel power = AdbHelper.lastPowerLevel;
-        ReadResult r;
+        ReadResult r = vr.result;
         String text;
-        if (v == AdbHelper.VerificationResult.DISABLED_CONFIRMED) {
-            r = ReadResult.off(power);
+        if (r.aeb == Aeb.OFF) {
             text = "read: AEB OFF";
-        } else if (v == AdbHelper.VerificationResult.ENABLED_DETECTED) {
-            r = ReadResult.on(power);
+        } else if (r.aeb == Aeb.ON) {
             text = "read: AEB ON";
         } else {
-            r = ReadResult.failed(toLink(AdbHelper.lastRawStatus), power);
             text = r.link == LinkStatus.SUCCESS ? "read: reply not understood" : "read failed: " + r.link;
         }
         StateStore.event(ms >= SLOW_READ_MS ? text + " (slow: " + ms + " ms)" : text);
-        if (AdbHelper.lastRawStatus == AdbHelper.AdbStatus.SUCCESS) noteReadReply(AdbHelper.lastReadOutput, r.aeb);
+        if (r.link == LinkStatus.SUCCESS) noteReadReply(vr.rawOutput);
         return r;
     }
 
     private static volatile boolean readReplyShown = false;
-    private static volatile boolean disagreementShown = false;
 
-    /** Logs the full combined read shape once per process (and once on any parser disagreement). */
-    private static void noteReadReply(String raw, Aeb used) {
-        Aeb strict = ParcelParser.parseCombinedRead(raw).aeb;
-        boolean disagree = strict != used;
-        if (readReplyShown && (!disagree || disagreementShown)) return;
+    /** Logs the full combined read shape once per process. */
+    private static void noteReadReply(String raw) {
+        if (readReplyShown) return;
         readReplyShown = true;
-        if (disagree) disagreementShown = true;
-        StateStore.event("read reply: " + EventLog.oneLine(raw, READ_REPLY_CHARS)
-                + (disagree ? " (strict parser would say " + strict + ")" : ""));
+        StateStore.event("read reply: " + EventLog.oneLine(raw, READ_REPLY_CHARS));
     }
 
     /** Turns AEB OFF. There is deliberately no method here that turns it on. */
@@ -68,11 +56,6 @@ final class AdbVehicleLink implements VehicleLink {
         long ms = SystemClock.elapsedRealtime() - t0;
         StateStore.event("write AEB off: " + res.status + " in " + ms + " ms; reply: "
                 + EventLog.oneLine(res.output, REPLY_CHARS));
-        return WriteResult.of(toLink(res.status));
-    }
-
-    /** The two enums have identical names by design. */
-    static LinkStatus toLink(AdbHelper.AdbStatus status) {
-        return status == null ? LinkStatus.ERROR : LinkStatus.valueOf(status.name());
+        return WriteResult.of(res.status);
     }
 }

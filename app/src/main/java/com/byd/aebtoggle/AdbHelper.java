@@ -8,6 +8,7 @@ import com.byd.aebtoggle.core.LinkStatus;
 import com.byd.aebtoggle.core.ParcelParser;
 import com.byd.aebtoggle.core.PowerLevel;
 import com.byd.aebtoggle.core.ProvisioningReport;
+import com.byd.aebtoggle.core.ReadResult;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,11 +21,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AdbHelper {
 
-    public enum AdbStatus { SUCCESS, AUTH_FAIL, TIMEOUT, CLOSED, ERROR }
     public static class AdbResponse {
-        public AdbStatus status;
-        public String output;
-        public AdbResponse(AdbStatus s, String o) { this.status = s; this.output = o; }
+        public final LinkStatus status;
+        public final String output;
+        public AdbResponse(LinkStatus s, String o) {
+            this.status = s == null ? LinkStatus.ERROR : s;
+            this.output = o;
+        }
+    }
+
+    public static final class VehicleRead {
+        public final ReadResult result;
+        public final String rawOutput;
+        VehicleRead(ReadResult result, String rawOutput) {
+            this.result = result;
+            this.rawOutput = rawOutput;
+        }
     }
 
     private static final String AUTOSTART_COMPONENT =
@@ -74,12 +86,12 @@ public class AdbHelper {
         boolean adbAuthorized = false;
         for (int i = 0; i < setSteps.length; i++) {
             AdbResponse res = executeRemoteShellWithResult(setSteps[i].cmd, i == 0);
-            report.record(setSteps[i].cap, toLink(res.status));
-            if (res.status == AdbStatus.SUCCESS) {
+            report.record(setSteps[i].cap, res.status);
+            if (res.status == LinkStatus.SUCCESS) {
                 adbAuthorized = true;
-            } else if (res.status == AdbStatus.AUTH_FAIL) {
+            } else if (res.status == LinkStatus.AUTH_FAIL) {
                 return false;
-            } else if (i == 0 && res.status != AdbStatus.SUCCESS) {
+            } else if (i == 0 && res.status != LinkStatus.SUCCESS) {
                 return false;
             }
         }
@@ -100,9 +112,9 @@ public class AdbHelper {
         for (int i = 0; i < verifySteps.length; i++) {
             Step s = verifySteps[i];
             AdbResponse res = executeRemoteShellWithResult(s.cmd);
-            if (res.status != AdbStatus.SUCCESS) {
-                report.record(s.cap, toLink(res.status));
-                if (res.status == AdbStatus.AUTH_FAIL) return false;
+            if (res.status != LinkStatus.SUCCESS) {
+                report.record(s.cap, res.status);
+                if (res.status == LinkStatus.AUTH_FAIL) return false;
                 continue;
             }
             boolean ok;
@@ -130,8 +142,8 @@ public class AdbHelper {
 
     private static void configureBydAutoStart(ProvisioningReport report) {
         AdbResponse startRes = executeRemoteShellWithResult("am start -n " + AUTOSTART_COMPONENT);
-        if (startRes.status != AdbStatus.SUCCESS) {
-            report.record(ProvisioningReport.Capability.AUTO_START, toLink(startRes.status));
+        if (startRes.status != LinkStatus.SUCCESS) {
+            report.record(ProvisioningReport.Capability.AUTO_START, startRes.status);
             return;
         }
         sleepQuietly(450);
@@ -141,8 +153,8 @@ public class AdbHelper {
         String lastSignature = "";
         for (int step = 0; step < MAX_AUTOSTART_SCROLLS + MAX_AUTOSTART_NOT_VISIBLE + 2; step++) {
             AdbResponse dumpRes = executeRemoteShellWithResult(AUTOSTART_DUMP_CMD);
-            if (dumpRes.status != AdbStatus.SUCCESS) {
-                report.record(ProvisioningReport.Capability.AUTO_START, toLink(dumpRes.status));
+            if (dumpRes.status != LinkStatus.SUCCESS) {
+                report.record(ProvisioningReport.Capability.AUTO_START, dumpRes.status);
                 return;
             }
             AutoStartUiParser.Decision d = AutoStartUiParser.evaluate(dumpRes.output, BuildConfig.APP_DISPLAY_NAME);
@@ -159,14 +171,14 @@ public class AdbHelper {
             }
             if (d.action == AutoStartUiParser.Action.NEEDS_TAP) {
                 AdbResponse tapRes = executeRemoteShellWithResult("input tap " + d.tapX + " " + d.tapY);
-                if (tapRes.status != AdbStatus.SUCCESS) {
+                if (tapRes.status != LinkStatus.SUCCESS) {
                     report.leftUntouched(ProvisioningReport.Capability.AUTO_START, "tap failed - check switch manually");
                     StateStore.event("auto-start: tap transport " + tapRes.status + ", left popup open");
                     return;
                 }
                 sleepQuietly(350);
                 AdbResponse verifyRes = executeRemoteShellWithResult(AUTOSTART_DUMP_CMD);
-                if (verifyRes.status == AdbStatus.SUCCESS
+                if (verifyRes.status == LinkStatus.SUCCESS
                         && AutoStartUiParser.evaluate(verifyRes.output, BuildConfig.APP_DISPLAY_NAME).action
                         == AutoStartUiParser.Action.ALREADY_ALLOWED) {
                     executeRemoteShellWithResult("input keyevent 4");
@@ -198,7 +210,7 @@ public class AdbHelper {
                 scrollAttempts++;
                 AdbResponse swipeRes = executeRemoteShellWithResult(
                         "input swipe " + d.swipeX + " " + d.swipeStartY + " " + d.swipeX + " " + d.swipeEndY + " 400");
-                if (swipeRes.status != AdbStatus.SUCCESS) {
+                if (swipeRes.status != LinkStatus.SUCCESS) {
                     report.leftUntouched(ProvisioningReport.Capability.AUTO_START, "scroll failed - check manually");
                     return;
                 }
@@ -220,50 +232,27 @@ public class AdbHelper {
         }
     }
 
-    private static LinkStatus toLink(AdbStatus s) {
-        return s == null ? LinkStatus.ERROR : LinkStatus.valueOf(s.name());
-    }
-
-    public static AdbResponse getAebState() {
-        lastPowerLevel = PowerLevel.UNKNOWN;
-        String cmd = "service call autoservice 5 i32 1001 i32 315621418; echo ---AEB---; service call autoservice 5 i32 1038 i32 852492332";
-        AdbResponse response = executeRemoteShellWithResult(cmd);
-        lastReadOutput = response.output; // S4: raw reply, for the event log (AdbVehicleLink)
-        if (response.status == AdbStatus.SUCCESS && response.output != null) {
-            ParcelParser.CombinedRead parsed = ParcelParser.parseCombinedRead(response.output);
-            lastPowerLevel = parsed.power;
-            if (parsed.aeb == Aeb.ON)  return new AdbResponse(AdbStatus.SUCCESS, "00000001");
-            if (parsed.aeb == Aeb.OFF) return new AdbResponse(AdbStatus.SUCCESS, "00000000");
-        }
-        return response;
-    }
-
-    // === v18.4: Typed verification for 9-state engine ===
-
-    public enum VerificationResult {
-        DISABLED_CONFIRMED,   // AEB is OFF
-        ENABLED_DETECTED,     // AEB is ON
-        TRANSPORT_FAILURE     // ADB error, timeout, or unparseable response
-    }
-
-    public static volatile AdbStatus lastRawStatus = AdbStatus.CLOSED;
-    public static volatile PowerLevel lastPowerLevel = PowerLevel.UNKNOWN;
-    /** S4: raw text of the last read reply (null when the call produced none). */
-    public static volatile String lastReadOutput = null;
     /** S4: CNXN banner of the last connection; logged once per process and when it changes. */
     private static volatile String lastBanner = null;
 
-    /**
-     * Typed query that wraps getAebState() into a deterministic 3-value result.
-     * Used by the Actor loop to make clean state transitions without string parsing.
-     */
-    public static VerificationResult queryAebStatus() {
-        AdbResponse r = getAebState();
-        lastRawStatus = r.status;
-        if (r.status != AdbStatus.SUCCESS) return VerificationResult.TRANSPORT_FAILURE;
-        if ("00000001".equals(r.output)) return VerificationResult.ENABLED_DETECTED;
-        if ("00000000".equals(r.output)) return VerificationResult.DISABLED_CONFIRMED;
-        return VerificationResult.TRANSPORT_FAILURE;
+    /** Combined vehicle power-level + AEB read, parsed once into an immutable ReadResult + raw reply. */
+    public static VehicleRead readVehicle() {
+        String cmd = "service call autoservice 5 i32 1001 i32 315621418; echo ---AEB---; service call autoservice 5 i32 1038 i32 852492332";
+        AdbResponse response = executeRemoteShellWithResult(cmd);
+        if (response.status != LinkStatus.SUCCESS) {
+            return new VehicleRead(ReadResult.failed(response.status, PowerLevel.UNKNOWN), response.output);
+        }
+        if (response.output == null) {
+            return new VehicleRead(ReadResult.failed(LinkStatus.SUCCESS, PowerLevel.UNKNOWN), null);
+        }
+        ParcelParser.CombinedRead parsed = ParcelParser.parseCombinedRead(response.output);
+        if (parsed.aeb == Aeb.OFF) {
+            return new VehicleRead(ReadResult.off(parsed.power), response.output);
+        }
+        if (parsed.aeb == Aeb.ON) {
+            return new VehicleRead(ReadResult.on(parsed.power), response.output);
+        }
+        return new VehicleRead(ReadResult.failed(LinkStatus.SUCCESS, parsed.power), response.output);
     }
 
     public static AdbResponse setAebState(boolean on) {
@@ -366,11 +355,11 @@ public class AdbHelper {
                 }, command, allowPairing ? AUTH_PAIRING : AUTH_SILENT);
                 noteBanner(r.banner);
                 LinkStatus status = (expired.get() && r.status != LinkStatus.SUCCESS) ? LinkStatus.TIMEOUT : r.status;
-                return new AdbResponse(AdbStatus.valueOf(status.name()), r.output);
+                return new AdbResponse(status, r.output);
             } catch (java.net.SocketTimeoutException e) {
-                return new AdbResponse(AdbStatus.TIMEOUT, null);
+                return new AdbResponse(LinkStatus.TIMEOUT, null);
             } catch (Exception e) {
-                return expired.get() ? new AdbResponse(AdbStatus.TIMEOUT, null) : new AdbResponse(AdbStatus.ERROR, e.getMessage());
+                return expired.get() ? new AdbResponse(LinkStatus.TIMEOUT, null) : new AdbResponse(LinkStatus.ERROR, e.getMessage());
             } finally {
                 synchronized (lock) {
                     deadline[0].cancel(false);

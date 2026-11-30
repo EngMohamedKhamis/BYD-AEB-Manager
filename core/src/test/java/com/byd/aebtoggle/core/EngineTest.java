@@ -549,7 +549,7 @@ final class EngineTest {
     }
 
     private static void duplicateBootSignalsIgnored() {
-        // 1. Cold boot started via start() (e.g. AccessibilityService), then BootReceiver fires seconds later
+        // 1. Cold boot started via start(), then BootReceiver fires seconds later
         Rig r = new Rig(Mode.ONCE_ON_START).start();
         r.run(4000); // mid-DISCOVERING (reads at 0, 3000)
         r.engine.onIgnitionCycle(); // duplicate signal 4 s into boot
@@ -576,31 +576,7 @@ final class EngineTest {
         r.run(75000);
         T.eq("exactly one write per real trip", L(6000, 46000), r.link.writeTimes);
 
-        // 3. Dead-process warm wake: Accessibility recreated service via onBootStart() with consumed=true, then BootReceiver fires 2 s later
-        Rig warm = new Rig(Mode.ONCE_ON_START);
-        warm.clock.now = 3_600_000;
-        warm.settings.setBootEnforceConsumed(true);
-        warm.engine.onBootStart();
-        warm.run(3_602_000); // onBootStart() saw consumed=true, so no active unconsumed boot session yet
-        warm.engine.onIgnitionCycle(); // first real ignition broadcast of new trip at t = 3602000 -> MUST be accepted
-        T.isTrue("warm wake ignition accepted despite recent recreation", !warm.settings.isBootEnforceConsumed());
-        warm.run(3_605_000);
-        warm.engine.onIgnitionCycle(); // second broadcast 3 s later -> duplicate, ignored
-        warm.run(3_635_000);
-        T.eq("warm wake wrote at 3602000 + 6000 = 3608000", L(3_608_000), warm.link.writeTimes);
-        T.isTrue("warm wake marked consumed", warm.settings.isBootEnforceConsumed());
-
-        // 4. Slow cold boot (>30 s uptime) started via onBootStart() (AccessibilityService) still suppresses trailing BootReceiver
-        Rig slowBoot = new Rig(Mode.ONCE_ON_START);
-        slowBoot.clock.now = 45_000;
-        slowBoot.engine.onBootStart();
-        slowBoot.run(52_000); // write at 51000, now in VERIFYING_BOOT
-        slowBoot.engine.onIgnitionCycle(); // trailing BOOT_COMPLETED 7 s after Accessibility bind -> ignored
-        slowBoot.run(75_000);
-        T.eq("slow cold boot wrote only once", L(51_000), slowBoot.link.writeTimes);
-        T.isTrue("slow cold boot marked consumed", slowBoot.settings.isBootEnforceConsumed());
-
-        // 5. Mid-uptime UI launch (e.g. MainActivity.syncService at 500 s) must NOT suppress a real ignition broadcast 20 s later
+        // 3. Mid-uptime UI launch (e.g. MainActivity.syncService at 500 s) must NOT suppress a real ignition broadcast 20 s later
         Rig ui = new Rig(Mode.ONCE_ON_START);
         ui.clock.now = 500_000;
         ui.start().run(520_000); // write at 506000, verified OFF by 516000 -> consumed == true
@@ -612,12 +588,11 @@ final class EngineTest {
         ui.run(550_000);
         T.eq("real ignition enforced on trip 2", L(506000, 526000), ui.link.writeTimes);
 
-        // 6. After stop(), onIgnitionCycle() and onBootStart() are no-ops
-        warm.engine.stop();
-        warm.engine.onIgnitionCycle();
-        warm.engine.onBootStart();
-        T.eq("still STOPPED", "STOPPED", warm.sink.last().phase);
-        T.eq("nothing scheduled after stop", 0, warm.sched.pending());
+        // 4. After stop(), onIgnitionCycle() is a no-op
+        ui.engine.stop();
+        ui.engine.onIgnitionCycle();
+        T.eq("still STOPPED", "STOPPED", ui.sink.last().phase);
+        T.eq("nothing scheduled after stop", 0, ui.sched.pending());
     }
 
     private static void permissionGrantedWakesBackoff() {

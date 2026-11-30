@@ -115,19 +115,6 @@ public final class Engine {
     }
 
     /**
-     * Begins at CONNECTING when started by a boot-bound component (e.g. AccessibilityService).
-     * Marks the boot session active when Once-on-Start has not yet been consumed so a trailing
-     * boot broadcast seconds later does not restart discovery, even on a slow cold boot (>30 s).
-     */
-    public void onBootStart() {
-        if (destroyed) return;
-        if (!settings.isBootEnforceConsumed()) {
-            lastIgnitionMs = clock.nowMs();
-        }
-        transitionTo(State.CONNECTING);
-    }
-
-    /**
      * Stops everything. Any thread. After this call no task runs and no result of a worker that is
      * still blocked in I/O is published; the last snapshot is (UNKNOWN, CLOSED, "STOPPED").
      */

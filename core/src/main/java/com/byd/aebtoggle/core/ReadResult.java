@@ -1,8 +1,7 @@
 package com.byd.aebtoggle.core;
 
 /**
- * Outcome of one blocking read of the AEB property. It carries the same information as
- * AdbHelper.queryAebStatus() plus AdbHelper.lastRawStatus, but in one immutable value.
+ * Outcome of one blocking combined read of vehicle power level and the AEB property.
  */
 public final class ReadResult {
     public final Aeb aeb;

@@ -1,6 +1,4 @@
 <resources>
-    <string name="app_name">BYD AEB Toggle</string>
-
     <!-- Status (decision D7: "AEB ON" / "AEB OFF"; unverified is neutral) -->
     <string name="status_aeb_on">AEB ON</string>
     <string name="status_aeb_off">AEB OFF</string>
